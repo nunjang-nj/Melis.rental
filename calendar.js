@@ -3,8 +3,15 @@ TABS.push(["c","ปฏิทิน"]);
 const TH=["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
 const DW=["อา","จ","อ","พ","พฤ","ศ","ส"];
 const PAL=["#e8b83a","#2f9e8f","#b0245a","#3b8fdc","#7b2fa8","#c9302c","#4f9d3e","#e0662b","#5a5a5a","#a89484","#9d7fd6","#d94f8a","#1f7a5a","#6b7bd6"];
-const col=pid=>PAL[(+pid||0)%PAL.length];
-const SH=["มารับเอง","ส่งโดย Messenger","พัสดุ"];
+const col=pid=>{const i=Math.max(0,S.products.findIndex(p=>p.id==pid));return "hsl("+Math.round(i*137.5%360)+","+(i%2?60:70)+"%,"+(i%3==0?34:i%3==1?44:38)+"%)"};
+function tot(p,n){
+  const b=p.price||0,o=p.promo;
+  if(!o||n<2)return n*b;
+  const t={2:o.d2,3:o.d3,4:o.d4};
+  if(n<=4)return t[n]>0?t[n]:n*b;
+  const base=o.d4>0?o.d4:4*b;
+  return base+(n-4)*(o.ex>0?o.ex:b);
+}
 let cm=new Date();cm=new Date(cm.getFullYear(),cm.getMonth(),1);
 
 const st=document.createElement("style");
@@ -32,7 +39,7 @@ function vC(v){
   const weeks=Math.ceil((first.getDay()+new Date(y,m+1,0).getDate())/7);
   const td=today();
   let html='<div class="card"><div class="dn"><button class="btn g" id="cm_p">‹</button><div><div class="big">'+TH[m]+" "+(y+543)+'</div><div class="mut" id="cm_n"></div></div><button class="btn g" id="cm_x">›</button></div>'
-    +'<div style="display:flex;gap:8px;margin-top:10px"><button class="btn g s" id="cm_t" style="flex:1">เดือนนี้</button></div></div>'
+    +'<div style="display:flex;gap:8px;margin-top:10px"><button class="btn g s" id="cm_t" style="flex:1">เดือนนี้</button><button class="btn s" id="cm_add" style="flex:1">＋ เพิ่มรายการเช่า</button></div><div class="mut" style="margin-top:8px;font-size:12px">กดแถบสี = แก้ไข/ลบ · กดตัวเลขวันที่ = เพิ่มรายการเช่าวันนั้น</div></div>'
     +'<div class="cal"><div class="cal-h">'+DW.map(x=>"<div>"+x+"</div>").join("")+"</div>";
   let count=new Set();
   for(let w=0;w<weeks;w++){
@@ -52,7 +59,7 @@ function vC(v){
     for(let i=0;i<7;i++){
       const d=new Date(ws);d.setDate(d.getDate()+i);
       const o=d.getMonth()!=m,t=iso(d)==td;
-      html+='<div class="cal-d'+(o?" o":"")+(t?" t":"")+'" style="grid-column:'+(i+1)+'"><span>'+d.getDate()+"</span></div>";
+      html+='<div class="cal-d'+(o?" o":"")+(t?" t":"")+'" data-day="'+iso(d)+'" style="cursor:pointer;grid-column:'+(i+1)+'"><span>'+d.getDate()+"</span></div>";
     }
     L.forEach(x=>{
       const r=x.r;if(!(dd(r.end)>=first&&dd(r.start)<=new Date(y,m+1,0)))return;
@@ -71,30 +78,60 @@ function vC(v){
   $("cm_p").onclick=()=>{cm=new Date(y,m-1,1);render()};
   $("cm_x").onclick=()=>{cm=new Date(y,m+1,1);render()};
   $("cm_t").onclick=()=>{const n=new Date();cm=new Date(n.getFullYear(),n.getMonth(),1);render()};
+  $("cm_add").onclick=()=>form(null,td);
+  v.querySelectorAll("[data-day]").forEach(c=>c.onclick=()=>form(null,c.dataset.day));
   v.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>detail(S.rentals.find(r=>r.id==b.dataset.r)));
 }
 
-function detail(r){
-  if(!r)return;
+function form(r,day){
+  const isNew=!r;
   const old=$("cm_ov");if(old)old.remove();
+  const d=r||{pid:S.products[0]&&S.products[0].id,cust:"",start:day||today(),end:day||today(),amt:"",done:false};
   const ov=document.createElement("div");
   ov.id="cm_ov";
   ov.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;padding:12px;overflow:auto";
-  const ln=(a,b)=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--ln)"><span class="mut" style="white-space:nowrap">'+a+'</span><span style="text-align:right;word-break:break-word">'+b+"</span></div>";
-  ov.innerHTML='<div class="card" style="width:100%;max-width:560px;margin:0">'
-    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">'+esc(pname(r.pid))+'</b><button class="btn g s" id="cm_c">ปิด ✕</button></div>'
-    +ln("ผู้เช่า",esc(r.cust))
-    +ln("วันรับ – วันคืน",fd(r.start)+" – "+fd(r.end)+" ("+days(r.start,r.end)+" วัน)")
-    +ln("ยอดค่าเช่า",money(r.amt))
-    +ln("การรับ-ส่ง",SH[r.ship||0]+(r.shipNote?"<br>"+esc(r.shipNote):""))
-    +ln("สถานะ",r.done?"คืนแล้ว ✓":"ยังไม่คืน")
-    +'<button class="btn" id="cm_g" style="width:100%;margin-top:14px">ไปดูในหน้าเช็คคิว / แก้ไข</button></div>';
+  ov.innerHTML='<div class="card" style="width:100%;max-width:560px;margin:0;max-height:92vh;overflow:auto">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">'+(isNew?"เพิ่มรายการเช่า":"แก้ไขรายการเช่า")+'</b><button class="btn g s" id="cm_c">ปิด ✕</button></div>'
+    +'<label>อุปกรณ์</label><select id="cm_p1">'+S.products.map(p=>'<option value="'+p.id+'"'+(p.id==d.pid?" selected":"")+">"+esc(p.name)+"</option>").join("")+"</select>"
+    +'<label>ชื่อผู้เช่า / เบอร์โทร</label><input id="cm_cu" value="'+esc(d.cust)+'">'
+    +'<div class="g2"><div><label>วันรับ</label><input type="date" id="cm_s" value="'+d.start+'"></div><div><label>วันคืน</label><input type="date" id="cm_e" value="'+d.end+'"></div></div>'
+    +'<label>ยอดค่าเช่า (บาท)</label><input type="number" id="cm_a" value="'+(d.amt===""?"":d.amt)+'">'
+    +'<div class="mut" id="cm_i" style="margin-bottom:8px"></div>'
+    +'<label style="display:flex;align-items:center;gap:8px;color:var(--tx);font-size:15px"><input type="checkbox" id="cm_d" style="width:auto;margin:0"'+(d.done?" checked":"")+'> รับคืนแล้ว</label>'
+    +'<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="cm_sv" style="flex:1">บันทึก</button>'+(isNew?"":'<button class="btn g" id="cm_del" style="flex:1">ลบ</button>')+"</div>"
+    +(isNew?"":'<button class="btn g" id="cm_g" style="width:100%;margin-top:8px">ดูรายละเอียดเต็ม (มัดจำ / การส่ง / ค่าปรับ)</button>')
+    +"</div>";
   document.body.appendChild(ov);
   const close=()=>ov.remove();
   ov.onclick=e=>{if(e.target===ov)close()};
   $("cm_c").onclick=close;
-  $("cm_g").onclick=()=>{close();qd=r.start;tab="q";render()};
+  const calc=()=>{
+    const p=S.products.find(x=>x.id==$("cm_p1").value),n=days($("cm_s").value,$("cm_e").value);
+    if(n>0&&p){$("cm_a").value=tot(p,n);$("cm_i").textContent=n+" วัน (คำนวณจากราคาสินค้า แก้ยอดเองได้)"}
+  };
+  ["cm_p1","cm_s","cm_e"].forEach(i=>$(i).onchange=calc);
+  if(isNew)calc();
+  else $("cm_i").textContent=days(d.start,d.end)+" วัน";
+  $("cm_sv").onclick=()=>{
+    const pid=+$("cm_p1").value,s=$("cm_s").value,e=$("cm_e").value,c=$("cm_cu").value.trim();
+    if(!c)return alert("กรุณาใส่ชื่อผู้เช่า");
+    if(!s||!e||e<s)return alert("วันที่ไม่ถูกต้อง");
+    const dn=$("cm_d").checked;
+    const x=S.rentals.find(q=>q!==r&&q.pid==pid&&!q.done&&q.start<=e&&s<=q.end);
+    if(!dn&&x&&!confirm("ช่วงนี้ติดคิวของ "+x.cust+" ("+fd(x.start)+" - "+fd(x.end)+") จองซ้อนต่อไหม?"))return;
+    if(isNew){S.rentals.push({id:S.next++,pid,cust:c,start:s,end:e,amt:+$("cm_a").value||0,done:dn});cm=new Date(+s.slice(0,4),+s.slice(5,7)-1,1)}
+    else{r.pid=pid;r.cust=c;r.start=s;r.end=e;r.amt=+$("cm_a").value||0;r.done=dn}
+    save();close();render();
+  };
+  if(!isNew){
+    $("cm_del").onclick=()=>{
+      if(!confirm("ลบรายการเช่านี้?\n"+pname(r.pid)+" · "+r.cust+"\n"+fd(r.start)+" – "+fd(r.end)))return;
+      S.rentals=S.rentals.filter(q=>q!==r);save();close();render();
+    };
+    $("cm_g").onclick=()=>{close();qd=r.start;tab="q";render()};
+  }
 }
+function detail(r){if(r)form(r)}
 
 const oldRender=render;
 render=function(){if(tab=="c"){nav();vC($("v"))}else oldRender()};

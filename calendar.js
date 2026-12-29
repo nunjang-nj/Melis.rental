@@ -22,13 +22,36 @@ const FAM=[
 const fk=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const famIdx=p=>FAM.findIndex(f=>fk(p.name).startsWith(f[0]));
 const nat=(a,b)=>String(a).localeCompare(String(b),"en",{numeric:true,sensitivity:"base"});
-function sortP(){
-  const before=S.products.map(p=>p.id).join();
+function fullSort(){
   S.products.sort((a,b)=>{
     const x=famIdx(a),y=famIdx(b);
     return (x<0?999:x)-(y<0?999:y)||nat(a.name,b.name);
   });
-  return before!==S.products.map(p=>p.id).join();
+}
+/* ครั้งแรกเรียงตามรุ่นให้ทั้งหมด หลังจากนั้นเคารพลำดับที่ลากเอง และจัดสินค้าใหม่เข้ากลุ่มรุ่นเดียวกัน */
+function sortP(){
+  let ch=false;
+  if(!Array.isArray(S.ordIds)){fullSort();ch=true}
+  else{
+    const known=new Set(S.ordIds);
+    const fresh=S.products.filter(p=>!known.has(p.id));
+    if(fresh.length){
+      const base=S.products.filter(p=>known.has(p.id));
+      fresh.forEach(p=>{
+        const f=famIdx(p);let at=base.length;
+        if(f>=0){
+          let last=-1;base.forEach((q,i)=>{if(famIdx(q)===f)last=i});
+          if(last>=0)at=last+1;
+          else{const nx=base.findIndex(q=>{const g=famIdx(q);return g<0||g>f});at=nx>=0?nx:base.length}
+        }
+        base.splice(at,0,p);
+      });
+      S.products=base;ch=true;
+    }
+  }
+  const ids=S.products.map(p=>p.id);
+  if(ch||!S.ordIds||ids.join()!==S.ordIds.join()){S.ordIds=ids;ch=true}
+  return ch;
 }
 const col=pid=>{
   const i=S.products.findIndex(p=>p.id==pid);
@@ -65,6 +88,7 @@ st.textContent=".cal{border:1px solid var(--ln);border-radius:12px;overflow:hidd
 +".cal-b.cr{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}"
 +".cal-l{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:10px;font-size:12px;color:var(--mut)}"
 +".cal-l i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}";
+st.textContent+=".dg{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;font-size:22px;color:var(--mut);padding:8px 10px 8px 0;line-height:1;flex:0 0 auto}.row.dg-on{background:var(--ok);opacity:.9;border-radius:12px}";
 document.head.appendChild(st);
 
 const dd=s=>new Date(s+"T00:00:00");
@@ -176,6 +200,65 @@ function form(r,day){
   }
 }
 function detail(r){if(r)form(r)}
+
+/* ---------- หน้าจัดการสินค้า: แก้ชื่อ + ลากเรียงลำดับ ---------- */
+const oldP=vP;
+vP=function(v){
+  oldP(v);
+  const rows=[];
+  v.querySelectorAll("[data-e]").forEach(b=>{
+    const p=S.products.find(x=>x.id==b.dataset.e),row=b.closest(".row");
+    if(!p||!row)return;
+    row.dataset.pid=p.id;rows.push(row);
+    const x=document.createElement("button");
+    x.className="btn g s";x.textContent="แก้ชื่อ";x.style.marginLeft="4px";x.type="button";
+    x.onclick=()=>{
+      const n=prompt("ชื่อสินค้าใหม่",p.name);
+      if(n===null)return;
+      const t=n.trim();
+      if(!t)return alert("ชื่อสินค้าต้องไม่ว่าง");
+      if(S.products.some(q=>q!==p&&q.name.trim().toLowerCase()==t.toLowerCase())&&!confirm("มีสินค้าชื่อ \""+t+"\" อยู่แล้ว ใช้ชื่อซ้ำต่อไหม?"))return;
+      p.name=t;save();render();
+    };
+    b.parentNode.insertBefore(x,b);
+    const h=document.createElement("span");
+    h.className="dg";h.textContent="⠿";h.title="กดค้างแล้วลากเพื่อเรียงลำดับ";
+    const first=row.firstElementChild;
+    row.insertBefore(h,first);
+    if(first){first.style.flex="1 1 auto";first.style.minWidth="0"}
+    drag(h,row);
+  });
+};
+function drag(h,row){
+  h.addEventListener("pointerdown",e=>{
+    e.preventDefault();
+    const par=row.parentNode;
+    row.classList.add("dg-on");
+    const mv=ev=>{
+      const y=ev.clientY;
+      if(y<90)window.scrollBy(0,-14);else if(y>innerHeight-90)window.scrollBy(0,14);
+      const sib=[...par.children].filter(r=>r!==row&&r.dataset&&r.dataset.pid);
+      for(const o of sib){
+        const r=o.getBoundingClientRect();
+        if(y>=r.top&&y<=r.bottom){
+          if(y<r.top+r.height/2)par.insertBefore(row,o);else par.insertBefore(row,o.nextSibling);
+          break;
+        }
+      }
+    };
+    const up=()=>{
+      document.removeEventListener("pointermove",mv);document.removeEventListener("pointerup",up);document.removeEventListener("pointercancel",up);
+      row.classList.remove("dg-on");
+      const ids=[...par.children].filter(r=>r.dataset&&r.dataset.pid).map(r=>+r.dataset.pid);
+      const by={};S.products.forEach(p=>by[p.id]=p);
+      const out=ids.map(i=>by[i]).filter(Boolean);
+      S.products.forEach(p=>{if(!out.includes(p))out.push(p)});
+      if(out.map(p=>p.id).join()!==S.products.map(p=>p.id).join()){S.products=out;S.ordIds=out.map(p=>p.id);save()}
+      render();
+    };
+    document.addEventListener("pointermove",mv);document.addEventListener("pointerup",up);document.addEventListener("pointercancel",up);
+  });
+}
 
 const oldRender=render;
 render=function(){if(sortP())save();if(tab=="c"){nav();vC($("v"))}else oldRender()};

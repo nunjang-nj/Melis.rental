@@ -2,8 +2,45 @@
 TABS.push(["c","ปฏิทิน"]);
 const TH=["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
 const DW=["อา","จ","อ","พ","พฤ","ศ","ส"];
-const PAL=["#e8b83a","#2f9e8f","#b0245a","#3b8fdc","#7b2fa8","#c9302c","#4f9d3e","#e0662b","#5a5a5a","#a89484","#9d7fd6","#d94f8a","#1f7a5a","#6b7bd6"];
-const col=pid=>{const i=Math.max(0,S.products.findIndex(p=>p.id==pid));return "hsl("+Math.round(i*137.5%360)+","+(i%2?60:70)+"%,"+(i%3==0?34:i%3==1?44:38)+"%)"};
+/* ลำดับรุ่น + สี (ตามชื่อสีใน Google Calendar) — ถ้าจะเพิ่มรุ่นใหม่ ให้เพิ่มแถวในตารางนี้ */
+const FAM=[
+["ixy30s","Ixy30s","#E8C55A"],
+["ixy32s","Ixy32s","#A89F94"],
+["ixy10s","Ixy10s","#53946B"],
+["ixy50s","Ixy50s","#8A8FCC"],
+["ixy930is","Ixy930is","#CF4F46"],
+["ixy920is","Ixy920is","#B09EDB"],
+["ixy900is","Ixy900is","#6DBB86"],
+["ixy510is","Ixy510is","#D98880"],
+["ixus80is","Ixus80is","#8A6F64"],
+["ixy600f","Ixy600f","#9A6CAE"],
+["ixy630f","Ixy630f","#9A52AE"],
+["ixy650f","Ixy650f","#95BB5F"],
+["a3200is","A3200is","#E5744B"],
+["instaxmini13","Instax mini 13","#6992E6"],
+["instaxmini12","Instax mini 12","#B0527A"]];
+const fk=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const famIdx=p=>FAM.findIndex(f=>fk(p.name).startsWith(f[0]));
+const nat=(a,b)=>String(a).localeCompare(String(b),"en",{numeric:true,sensitivity:"base"});
+function sortP(){
+  const before=S.products.map(p=>p.id).join();
+  S.products.sort((a,b)=>{
+    const x=famIdx(a),y=famIdx(b);
+    return (x<0?999:x)-(y<0?999:y)||nat(a.name,b.name);
+  });
+  return before!==S.products.map(p=>p.id).join();
+}
+const col=pid=>{
+  const i=S.products.findIndex(p=>p.id==pid);
+  const f=i<0?-1:famIdx(S.products[i]);
+  if(f>=0)return FAM[f][2];
+  return "hsl("+Math.round(Math.max(0,i)*137.5%360)+",55%,38%)";
+};
+const ink=c=>{
+  const m=/^#([0-9a-f]{6})$/i.exec(c);if(!m)return "#fff";
+  const n=parseInt(m[1],16),r=n>>16,g=(n>>8)&255,b=n&255;
+  return (0.299*r+0.587*g+0.114*b)>165?"#2a2326":"#fff";
+};
 function tot(p,n){
   const b=p.price||0,o=p.promo;
   if(!o||n<2)return n*b;
@@ -45,6 +82,7 @@ function vC(v){
   for(let w=0;w<weeks;w++){
     const ws=new Date(startGrid);ws.setDate(ws.getDate()+w*7);
     const wsIso=iso(ws),weIso=iso(new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+6));
+    // รายการที่คาบเกี่ยวสัปดาห์นี้
     const L=S.rentals.filter(r=>r.start<=weIso&&r.end>=wsIso).map(r=>{
       const a=Math.max(0,diff(ws,dd(r.start))),b=Math.min(6,diff(ws,dd(r.end)));
       return {r,a,b,cl:r.start<wsIso,cr:r.end>weIso};
@@ -65,14 +103,20 @@ function vC(v){
       const r=x.r;if(!(dd(r.end)>=first&&dd(r.start)<=new Date(y,m+1,0)))return;
       count.add(r.id);
       const n=days(r.start,r.end);
-      html+='<button class="cal-b'+(r.done?" dn":"")+(x.cl?" cl":"")+(x.cr?" cr":"")+'" data-r="'+r.id+'" style="grid-row:'+(x.lane+2)+";grid-column:"+(x.a+1)+" / "+(x.b+2)+";background:"+col(r.pid)+'">'
+      html+='<button class="cal-b'+(r.done?" dn":"")+(x.cl?" cl":"")+(x.cr?" cr":"")+'" data-r="'+r.id+'" style="grid-row:'+(x.lane+2)+";grid-column:"+(x.a+1)+" / "+(x.b+2)+";background:"+col(r.pid)+";color:"+ink(col(r.pid))+'">'
         +(x.cl?"◂ ":"")+esc(pname(r.pid))+" "+n+"d "+esc(r.cust)+"</button>";
     });
     html+="</div>";
   }
   html+="</div>";
-  const used=[...new Set(S.rentals.filter(r=>count.has(r.id)).map(r=>r.pid))];
-  html+='<div class="cal-l">'+used.map(p=>'<span><i style="background:'+col(p)+'"></i>'+esc(pname(p))+"</span>").join("")+"</div>";
+  const seen={},leg=[];
+  S.products.forEach(p=>{
+    if(!S.rentals.some(r=>count.has(r.id)&&r.pid==p.id))return;
+    const f=famIdx(p),k=f>=0?"f"+f:"p"+p.id;
+    if(seen[k])return;seen[k]=1;
+    leg.push([col(p.id),f>=0?FAM[f][1]:p.name]);
+  });
+  html+='<div class="cal-l">'+leg.map(x=>'<span><i style="background:'+x[0]+'"></i>'+esc(x[1])+"</span>").join("")+"</div>";
   v.innerHTML=html;
   $("cm_n").textContent=count.size+" รายการเช่า";
   $("cm_p").onclick=()=>{cm=new Date(y,m-1,1);render()};
@@ -134,6 +178,6 @@ function form(r,day){
 function detail(r){if(r)form(r)}
 
 const oldRender=render;
-render=function(){if(tab=="c"){nav();vC($("v"))}else oldRender()};
+render=function(){if(sortP())save();if(tab=="c"){nav();vC($("v"))}else oldRender()};
 render();
 })();
